@@ -75,6 +75,7 @@ class Plugin:
     fields = []          # [Field]
     editable = True      # set up with the form (.sxcu files are imported instead)
     source = ""          # the plugin's file, for user plugins
+    wants_source = False     # upload() also takes source="", see there
 
     def available(self):
         """Why this can't work on this system (e.g. a missing module), or "" if it can."""
@@ -99,7 +100,11 @@ class Plugin:
         Runs on a worker thread.  config: this uploader's values, with the field defaults
         filled in.  progress(sent, total): call it as bytes go out.  cancel: a threading.Event
         set when the user cancels; stop and raise Cancelled.  Raise UploadError with a short,
-        readable message when something fails."""
+        readable message when something fails.
+
+        With wants_source = True it's also called with source=: "snappie" (a capture, or a file
+        uploaded from Snappie's windows and notifications), "files" (files from outside: Dolphin's
+        right-click menu, the Share menu, `snappie upload`) or "" (Test Upload)."""
         raise NotImplementedError
 
 
@@ -373,11 +378,12 @@ def remove(file):
 
 # -- uploading ------------------------------------------------------------------------
 
-def upload(path, uploader=None, progress=None, cancel=None):
+def upload(path, uploader=None, progress=None, cancel=None, source=""):
     """Upload `path` with an uploader (see get(); None = the default) -> UploadResult.
 
     Blocking: run it on a worker thread (upload.Uploader does).  progress(sent, total) is
-    called from this thread; cancel: a threading.Event that stops the upload (Cancelled)."""
+    called from this thread; cancel: a threading.Event that stops the upload (Cancelled).
+    source: where the upload comes from, see Plugin.upload()."""
     e = get(uploader)
     if e.error:
         raise UploadError(f"{e.name}: {e.error}")
@@ -392,7 +398,8 @@ def upload(path, uploader=None, progress=None, cancel=None):
         if progress:
             progress(sent, total)
     try:
-        res = e.plugin.upload(path, e.full_config(), report, cancel)
+        extra = {"source": source} if e.plugin.wants_source else {}
+        res = e.plugin.upload(path, e.full_config(), report, cancel, **extra)
     except UploadError:
         raise
     except Exception as ex:  # noqa: BLE001 - plugin code: report it like any failed upload

@@ -24,8 +24,8 @@ KILLED = 1    # KJob::KilledJobError
 
 
 class Job:
-    def __init__(self, path, uploader=None):
-        self.path, self.uploader = path, uploader
+    def __init__(self, path, uploader=None, source=""):
+        self.path, self.uploader, self.source = path, uploader, source
         self.name = os.path.basename(path)
         try:
             self.size = os.path.getsize(path)
@@ -94,13 +94,13 @@ class UploadQueue(QObject):
 
     # -- control
 
-    def add(self, paths, uploader=None):
-        """Queue files; returns their Jobs."""
+    def add(self, paths, uploader=None, source=""):
+        """Queue files; returns their Jobs. source: see uploaders.Plugin.upload()."""
         was = self.active
         if not was:
             self.batch, self.cancelled = [], False
             self._samples.clear()
-        jobs = [Job(p, uploader) for p in paths]
+        jobs = [Job(p, uploader, source) for p in paths]
         self.pending.extend(jobs)
         self.batch.extend(jobs)
         if not was:
@@ -139,7 +139,7 @@ class UploadQueue(QObject):
         up.finished.connect(lambda res, err: self._done(job, up, res, err))
         self._update_plasma()
         self.changed.emit()
-        up.start(job.path, job.uploader)
+        up.start(job.path, job.uploader, job.source)
 
     def _progress(self, job, sent, total):
         if job is not self.current:

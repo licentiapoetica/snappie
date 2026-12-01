@@ -854,10 +854,10 @@ class Uploader(QObject):
         self._done.connect(self._finish, Qt.ConnectionType.QueuedConnection)
         self._progress.connect(self.progress, Qt.ConnectionType.QueuedConnection)
 
-    def start(self, path, uploader=None):
-        """uploader: see uploaders.get() (None = the default)."""
+    def start(self, path, uploader=None, source=""):
+        """uploader: see uploaders.get() (None = the default); source: see Plugin.upload()."""
         Uploader._running.add(self)
-        threading.Thread(target=self._work, args=(path, uploader), daemon=True).start()
+        threading.Thread(target=self._work, args=(path, uploader, source), daemon=True).start()
 
     def cancel(self):
         """Stop sending. Once the file is sent the server's answer is still awaited."""
@@ -869,11 +869,12 @@ class Uploader(QObject):
             self._last = now
             self._progress.emit(sent, total)
 
-    def _work(self, path, uploader):
+    def _work(self, path, uploader, source):
         from . import uploaders
         self.error = self.response = None
         try:
-            res, err = uploaders.upload(path, uploader, progress=self._report, cancel=self._cancel), ""
+            res, err = uploaders.upload(path, uploader, progress=self._report, cancel=self._cancel,
+                                        source=source), ""
             self.response = res.http
         except UploadError as e:
             res, err = None, str(e)
