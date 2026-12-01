@@ -61,6 +61,7 @@ class Panel(QWidget):
         self.setStyleSheet(style.PANEL_QSS + "QLabel { color: #eff0f1; background: transparent; }")
         self.setCursor(Qt.CursorShape.ArrowCursor)
         self.items = []
+        self.reserved = []      # hidden items that keep their place
         self._grab = None
 
     def grip(self):
@@ -93,7 +94,7 @@ class Panel(QWidget):
         """Flow visible items into rows no wider than max_width; resize the panel."""
         items = []
         for w in self.items:
-            if not w.isVisibleTo(self):
+            if not w.isVisibleTo(self) and w not in self.reserved:
                 continue
             if isinstance(w, _Sep) and (not items or isinstance(items[-1], _Sep)):
                 w.move(-100, -100)          # no leading or doubled separators
@@ -206,10 +207,13 @@ class PropsPanel(Panel):
         self.custom = self.button(swatch_icon("#000", custom=True), "Custom colour…", slot=self._pick)
         self._color = style.PALETTE[0]
         self.groups = {"color": [b for _, b in self.swatches] + [self.custom, self.sep()]}
-        self.groups["width"] = self._stepper("width", "Width", 1)
-        self.fill = self.button(panel_icon("fill"), "<b>Fill</b> (translucent)", checkable=True,
-                                slot=lambda on: self.changed.emit("fill", on))
-        self.groups["fill"] = [self.fill]
+        self.fills = {}         # both off: only the outline
+        for mode, icon, tip in (("translucent", "fill", "<b>Translucent fill</b>"),
+                                ("solid", "fill_solid", "<b>Solid fill</b> — hides what's underneath")):
+            self.fills[mode] = self.button(panel_icon(icon), tip, checkable=True,
+                                           slot=lambda on, m=mode: self.changed.emit("fill", m if on else ""))
+        self.groups["fill"] = list(self.fills.values())
+        self.groups["width"] = [self.sep()] + self._stepper("width", "Width", 1)
         self.groups["font_size"] = self._stepper("font_size", "Size", 2)
         self.text_bg = self.button(panel_icon("text_bg"), "<b>Text on a box</b>", checkable=True,
                                    slot=lambda on: self.changed.emit("text_bg", on))
@@ -255,6 +259,9 @@ class PropsPanel(Panel):
         for name, widgets in self.groups.items():
             for w in widgets:
                 w.setVisible(name in props)
+        # A solid fill hides the width. Closing the gap would move the fill buttons away from the
+        # pointer, and a second click would land on the screenshot.
+        self.reserved = self.groups["width"] if "fill" in props and "width" not in props else []
         if "color" in props:
             self._color = values["color"]
             known = False
@@ -278,6 +285,7 @@ class PropsPanel(Panel):
             self.emoji.setText(values["emoji"])
         if "stamp" in props:
             self._stamp_label.setText(f"{int(values['stamp'])} px")
-        self.fill.setChecked(bool(values.get("fill")))
+        for mode, b in self.fills.items():
+            b.setChecked(values.get("fill") == mode)
         self.text_bg.setChecked(bool(values.get("text_bg")))
         return bool(props)

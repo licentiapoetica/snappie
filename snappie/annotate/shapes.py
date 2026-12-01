@@ -17,6 +17,7 @@ from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPainter, QPainte
                          QPainterPathStroker, QPen, QPolygonF)
 
 SHADOW = QColor(0, 0, 0, 70)
+FILLS = ("", "translucent", "solid")
 BOX_HANDLES = ("tl", "t", "tr", "r", "br", "b", "bl", "l")
 
 
@@ -25,6 +26,25 @@ def contrast(color):
     c = QColor(color)
     lum = 0.299 * c.redF() + 0.587 * c.greenF() + 0.114 * c.blueF()
     return QColor("#1b1e20") if lum > 0.62 else QColor("#ffffff")
+
+
+def fill_mode(value):
+    """One of FILLS. Older versions saved True / False, and their fill was translucent."""
+    if value is True:
+        return "translucent"
+    return value if value in FILLS else ""
+
+
+def cover(p, ctx, r, color):
+    """Paint over every device pixel `r` touches. Antialiased edges would let the picture show
+    through in the outer pixels, which matters when the box hides something."""
+    x, y, w, h = ctx.device_rect(r)
+    if w > 0 and h > 0:
+        d = ctx.dpr
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        p.fillRect(QRectF(x / d, y / d, w / d, h / d), color)
+        p.restore()
 
 
 def snap45(origin, pt):
@@ -297,19 +317,33 @@ class Rect(_Box):
     kind = "rect"
     props = ("color", "width", "fill")
 
-    def __init__(self, x1, y1, color="#e93d3d", width=4, fill=False):
+    def __init__(self, x1, y1, color="#e93d3d", width=4, fill=""):
         super().__init__(x1, y1, color, width)
-        self.fill = fill
+        self.fill = fill_mode(fill)
 
     @property
     def filled_hit(self):
-        return self.fill
+        return bool(self.fill)
+
+    def outline(self):
+        """The outline's width. Solid shapes have none; `width` is kept for the other fills."""
+        return 0 if self.fill == "solid" else self.width
+
+    def bounds(self):
+        m = self.outline() / 2 + 2
+        return self.rect().adjusted(-m, -m, m, m)
 
     def _draw(self, p, r):
         p.drawRect(r)
 
+    def _draw_solid(self, p, ctx, r):
+        cover(p, ctx, r, self.qcolor(255))
+
     def paint(self, p, ctx):
         r = self.rect()
+        if self.fill == "solid":
+            self._draw_solid(p, ctx, r)
+            return
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(SHADOW, self.width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap,
                       Qt.PenJoinStyle.MiterJoin))
@@ -328,6 +362,11 @@ class Ellipse(Rect):
     def _draw(self, p, r):
         p.drawEllipse(r)
 
+    def _draw_solid(self, p, ctx, r):
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(self.qcolor(255))
+        p.drawEllipse(r)
+
     def hit(self, pt, tol):
         r = self.rect()
         rx, ry = r.width() / 2, r.height() / 2
@@ -338,7 +377,7 @@ class Ellipse(Rect):
         d = math.hypot(dx / rx, dy / ry)        # 1 on the outline
         if self.fill and d <= 1:
             return "body"
-        slack = (tol + self.width / 2) / min(rx, ry)
+        slack = (tol + self.outline() / 2) / min(rx, ry)
         return "body" if abs(d - 1) <= slack else None
 
 
@@ -359,7 +398,7 @@ class Redact(_Box):
     props = ("color",)
 
     def paint(self, p, ctx):
-        p.fillRect(self.rect(), self.qcolor())
+        cover(p, ctx, self.rect(), self.qcolor(255))
 
 
 class _Effect(_Box):

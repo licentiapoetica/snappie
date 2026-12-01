@@ -93,7 +93,7 @@ DEFAULTS = {
     "annot.font_size": 18,
     "annot.font": "",                     # "" = system UI font
     "annot.text_bg": False,               # text on a filled box
-    "annot.fill": False,                  # rect / ellipse filled
+    "annot.fill": "",                     # rect / ellipse: "" | translucent | solid (True: translucent)
     "annot.tool": "arrow",                # last used tool
     "annot.tool_colors": {},              # tools that keep their own color (highlighter, redact, …)
     "annot.zoom": 2,                      # magnifier tool zoom

@@ -8,9 +8,9 @@ import os
 from PyQt6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import (QAction, QActionGroup, QColor, QGuiApplication, QIcon, QImage, QKeySequence, QPainter,
                          QPalette, QPixmap)
-from PyQt6.QtWidgets import (QCheckBox, QColorDialog, QDockWidget, QFontComboBox, QFormLayout, QGridLayout,
-                             QLabel, QMainWindow, QMessageBox, QScrollArea, QSizePolicy, QSpinBox, QToolBar,
-                             QToolButton, QVBoxLayout, QWidget, QWidgetAction)
+from PyQt6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDockWidget, QFontComboBox, QFormLayout,
+                             QGridLayout, QLabel, QMainWindow, QMessageBox, QScrollArea, QSizePolicy, QSpinBox,
+                             QToolBar, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
 from .. import style
 from . import beautify
@@ -498,14 +498,18 @@ class EditorWindow(QMainWindow):
         self.color_btn = ColorButton(tip="Colour")
         self.color_btn.picked.connect(lambda c: self.canvas.set_prop("color", c))
         add("color", self.color_btn)
-        self.width_label = QLabel(" Width ")
+        self.fill_box = QComboBox()
+        for mode, label in (("", "None"), ("translucent", "Translucent"), ("solid", "Solid")):
+            self.fill_box.addItem(label, mode)
+        self.fill_box.setFocusPolicy(Qt.FocusPolicy.TabFocus)     # Delete keeps working after a click
+        self.fill_box.setToolTip("Solid hides what's underneath")
+        self.fill_box.currentIndexChanged.connect(
+            lambda i: self.canvas.set_prop("fill", self.fill_box.itemData(i)))
+        add("fill", QLabel(" Fill "), self.fill_box)
+        self.width_label = QLabel(" Width ")       # after the fill: a solid one hides it
         self.width_spin = QSpinBox(minimum=1, maximum=40, suffix=" px")
         self.width_spin.valueChanged.connect(lambda v: self.canvas.set_prop("width", v))
         add("width", self.width_label, self.width_spin)
-        self.fill_box = QCheckBox("Fill")
-        self.fill_box.setToolTip("Fill the shape (translucent)")
-        self.fill_box.toggled.connect(lambda v: self.canvas.set_prop("fill", v))
-        add("fill", self.fill_box)
         self.font_box = QFontComboBox()
         self.font_box.setMaximumWidth(220)
         self.font_box.currentFontChanged.connect(lambda f: self.canvas.set_prop("font", f.family()))
@@ -622,7 +626,7 @@ class EditorWindow(QMainWindow):
             self.width_label.setText({"blur": " Strength ", "pixelate": " Block size "}.get(kind, " Width "))
             self.width_spin.setSuffix("" if kind in ("blur", "pixelate") else " px")
         if "fill" in props:
-            self.fill_box.setChecked(bool(values["fill"]))
+            self.fill_box.setCurrentIndex(self.fill_box.findData(values["fill"]))
         if "font_size" in props:
             self.size_spin.setValue(int(values["font_size"]))
         if "text_bg" in props:

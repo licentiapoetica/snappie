@@ -198,6 +198,14 @@ gap between buttons) to put it anywhere; double-click it to bring it back. Enter
 window with zoom, canvas crop and a frame panel (padding, background, rounded
 corners, shadow).
 
+Rectangles and ellipses can have no fill, a translucent fill or a **solid** fill.
+Solid shapes have no outline, so they have no width setting.
+To hide something, use a solid rectangle in any color, or **redact** (black at
+first). Both cover every pixel they touch, right up to the edges. An ellipse
+doesn't cover its corners, and its edge is smooth. Put blur, pixelate or the
+magnifier somewhere else: they use the original picture, so on top of a solid
+shape (or magnifying it) they can show what it hides.
+
 Settings → Screenshots → **Toolbar position → Near cursor** aligns the toolbar
 with where you release the mouse, just outside the selected area: above an
 upward drag, below otherwise. It flips sides at screen edges and only overlaps
