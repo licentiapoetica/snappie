@@ -205,6 +205,9 @@ def _draw(p, name, c):
     elif name == "fill":
         p.setBrush(faint)
         p.drawRect(QRectF(4.5, 5.5, 15, 13))
+    elif name == "fill_solid":
+        p.setBrush(c)
+        p.drawRect(QRectF(4.5, 5.5, 15, 13))
     elif name == "text_bg":
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(c)

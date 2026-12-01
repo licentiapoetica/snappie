@@ -54,7 +54,7 @@ class Props:
         self.font_size = int(get("annot.font_size") or 18)
         self.font = get("annot.font") or ""
         self.text_bg = bool(get("annot.text_bg", False))
-        self.fill = bool(get("annot.fill", False))
+        self.fill = shapes.fill_mode(get("annot.fill", ""))
         self.zoom = int(get("annot.zoom", 2) or 2)
         self.emoji = get("annot.emoji") or "😂"
         self.stamp = int(get("annot.stamp", 64) or 64)
@@ -171,11 +171,15 @@ class Canvas(QObject):
         """(props tuple, values dict) the property bar should show right now."""
         s = self.editing or self.selected
         if s is not None:
-            return s.props, {k: getattr(s, k) for k in s.props}
-        cls = shapes.KINDS.get(self.tool)
-        if cls is None:
-            return (), {}
-        return cls.props, self.props.values(self.tool)
+            props, values = s.props, {k: getattr(s, k) for k in s.props}
+        else:
+            cls = shapes.KINDS.get(self.tool)
+            if cls is None:
+                return (), {}
+            props, values = cls.props, self.props.values(self.tool)
+        if "fill" in props and values["fill"] == "solid":       # no outline
+            props = tuple(k for k in props if k != "width")
+        return props, values
 
     def active_kind(self):
         s = self.editing or self.selected
