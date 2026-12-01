@@ -141,6 +141,25 @@ def test_user_plugins_reload_and_report_errors(dirs):
     assert "doesn't load" in uploaders.get("b.json").error
 
 
+def test_only_plugins_that_want_it_get_the_source(dirs, blob):
+    write(f"{settings.PLUGINS_DIR}/echo.py", PLUGIN)       # upload() without source
+    write(f"{settings.PLUGINS_DIR}/where.py", textwrap.dedent('''
+        from snappie.uploaders import Plugin
+
+        class Where(Plugin):
+            id = "where"
+            wants_source = True
+
+            def upload(self, path, config, progress, cancel, source="unset"):
+                return "https://w.test/" + source
+    '''))
+    echo = {"Plugin": "echo", "Config": {"base": "https://e.test"}}
+    assert uploaders.upload(str(blob), echo, source="files").url == "https://e.test/3"
+    where = {"Plugin": "where", "Config": {}}
+    assert uploaders.upload(str(blob), where, source="files").url == "https://w.test/files"
+    assert uploaders.upload(str(blob), where).url == "https://w.test/"
+
+
 def test_cancel_before_start(dirs, blob):
     ev = threading.Event()
     ev.set()

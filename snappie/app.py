@@ -52,7 +52,7 @@ class App(QObject):
         self._last_bgs = {}
         kwin.on_stop = self.stop_recording
         kwin.on_command = self.command
-        kwin.on_upload = lambda paths, done: self.upload(paths, on_done=done)
+        kwin.on_upload = lambda paths, done: self.upload(paths, on_done=done, source="files")
         self._upload_waiters = []  # [(jobs, done(urls, error))] for D-Bus callers
         QApplication.clipboard().dataChanged.connect(self._clipboard_changed)
         self._idle = QTimer(self, singleShot=True, interval=500, timeout=self._maybe_quit)
@@ -116,7 +116,7 @@ class App(QObject):
                     raise RuntimeError(f"can't open {ns.file}")
                 self.pin(img)
             elif c == "upload":
-                self.upload([os.path.abspath(f) for f in ns.files], ns.uploader)
+                self.upload([os.path.abspath(f) for f in ns.files], ns.uploader, source="files")
             elif c == "convert":
                 self.convert(ns)
             elif c == "quit":
@@ -866,9 +866,10 @@ class App(QObject):
             q.batch_done.connect(self._uploads_done)
         return self._upload_queue
 
-    def upload(self, paths, uploader=None, on_done=None):
+    def upload(self, paths, uploader=None, on_done=None, source="snappie"):
         """Queue files for upload (a path or a list of paths). on_done(urls, error) runs once
-        these files are done (the D-Bus method answers with it)."""
+        these files are done (the D-Bus method answers with it). source: "files" for files from
+        outside (Dolphin, the Share menu, the command line), see uploaders.Plugin.upload()."""
         from . import uploaders
         if isinstance(paths, str):
             paths = [paths]
@@ -886,7 +887,7 @@ class App(QObject):
             if on_done:
                 on_done([], "Not a file: " + ", ".join(missing))
             return
-        jobs = self.uploads.add(paths, uploader)
+        jobs = self.uploads.add(paths, uploader, source)
         if on_done:
             self._upload_waiters.append((jobs, on_done))
 
@@ -949,8 +950,8 @@ class App(QObject):
         for js in untrusted.values():
             def trust_and_retry(js=js):
                 js[0].exception.trust()
-                for u in {j.uploader for j in js}:
-                    self.upload([j.path for j in js if j.uploader == u], u)
+                for u, src in {(j.uploader, j.source) for j in js}:
+                    self.upload([j.path for j in js if (j.uploader, j.source) == (u, src)], u, source=src)
             e = js[0].exception
             self.notifier.notify(f"Upload blocked: {e.title.lower()}", str(e), icon="security-low",
                                  actions=[(e.retry_label, trust_and_retry)],

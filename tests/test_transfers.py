@@ -9,14 +9,16 @@ class FakeUploader(QObject):
     finished = pyqtSignal(object, str)
     progress = pyqtSignal(object, object)
     started = []
+    sources = []
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.error = None
         self._cancel = False
 
-    def start(self, path, uploader=None):
+    def start(self, path, uploader=None, source=""):
         FakeUploader.started.append(path)
+        FakeUploader.sources.append(source)
         self.path, self.size, self.step = path, 1000, 0
         QTimer.singleShot(0, self._tick)
 
@@ -40,6 +42,7 @@ class FakeUploader(QObject):
 def queue(monkeypatch, tmp_path):
     app = QCoreApplication.instance() or QCoreApplication([])
     FakeUploader.started = []
+    FakeUploader.sources = []
     monkeypatch.setattr(upload, "Uploader", FakeUploader)
     monkeypatch.setattr(transfers, "uploader_label", lambda name: "test")
     monkeypatch.setattr(transfers, "log", lambda *a: None)     # not into the real log file
@@ -77,6 +80,14 @@ def test_uploads_one_after_another_in_one_batch(queue):
     assert all(j.result.url.endswith(j.path) for j in jobs)
     assert FakeUploader.started == queue.files
     assert fractions == sorted(fractions) and fractions[-1] == 1.0
+
+
+def test_every_file_keeps_its_source(queue):
+    queue.add(queue.files[:1], source="snappie")
+    queue.add(queue.files[1:], source="files")          # joins the running batch
+    queue.run(lambda: queue.batches)
+    assert FakeUploader.sources == ["snappie", "files", "files"]
+    assert [j.source for j in queue.batches[0][0]] == FakeUploader.sources
 
 
 def test_cancel_drops_the_rest(queue):

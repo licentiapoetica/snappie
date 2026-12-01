@@ -68,6 +68,11 @@ variables.
   your plugin get their defaults.
 - `progress(sent, total)` moves the progress bar. Call it as bytes go out.
 - `cancel` is a `threading.Event`. When it's set, stop and raise `Cancelled`.
+- Set `wants_source = True` on the class to know where an upload comes from, and
+  write `upload(self, path, config, progress, cancel, source="")`. `source` is
+  `"snappie"` for captures and uploads from Snappie's windows and notifications,
+  `"files"` for files from Dolphin's right-click menu, the Share menu or
+  `snappie upload`, and `""` for **Test Upload**.
 - Raise `UploadError("short message")` when something fails. The message
   appears in the notification. Any other exception is caught and reported the
   same way, with its type.
