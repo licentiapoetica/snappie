@@ -5,6 +5,6 @@ PyQt6==6.12.1
 numpy==2.5.4
 requests==2.34.2
 dbus-python==1.5.1
-PyGObject==3.58.1
+PyGObject==3.58.2
 evdev==2.0.0
 pytest==9.2.0
