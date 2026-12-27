@@ -177,23 +177,27 @@ class Recording:
         return False
 
     def _connect(self):
+        if self._ended:  # stopped while waiting to reconnect
+            return False
         self.stream = cast.CastStream(self.stream_args, self._stream_ready, self._stream_closed,
                                       self._stream_failed)
         return False
 
     def _stream_ready(self, node):
+        if self._ended:
+            return
         self.node = node
         if not self.rec and not self.paused:
             self._start_segment()
 
     def _start_segment(self):
-        from .recorder import Recorder
+        from .recorder import Recorder, free_path
         first = self.started_at is None
         if first:
             self.path = self._output_path()
             path = self.path
         else:  # resumed, or reconnected after the stream dropped
-            path = f"{self.path[:-4]}.part{len(self.parts) + 1}.mkv"
+            path = free_path(f"{self.path[:-4]}.part{len(self.parts) + 1}.mkv")
         o = self.opts
         try:
             self.rec = Recorder(self.node, self.ref, self.rect, path, codec=self.codec,
@@ -239,7 +243,7 @@ class Recording:
         return self.opts.get("anim") or self.opts["container"]
 
     def _output_path(self):
-        from .recorder import final_container
+        from .recorder import final_container, free_path
         final = self._output_file()
         ext = self._wanted_ext()
         if ext in ("mp4", "mkv", "webm") and final_container(self.codec, ext) != ext:
@@ -254,8 +258,10 @@ class Recording:
             final = settings.unique_path(d, settings.get("rec.filename"), ext)
         self.final_ext = os.path.splitext(final)[1].lower()
         self.final_path = final
+        # always record MKV, next to the final file; a file of the user's may have that name
         base = os.path.splitext(final)[0]
-        return base + (".rec.mkv" if self.final_ext == ".mkv" else ".mkv")  # always record MKV
+        path = base + ".mkv"
+        return free_path(base + ".rec.mkv") if self.final_ext == ".mkv" or os.path.exists(path) else path
 
     # -- status --
 
@@ -562,20 +568,26 @@ class Recording:
             self.stream = None
         if not self.parts:
             return self._end(None, failed or "Nothing was recorded")
-        path = join_parts(self.parts, self.path)
-        if self.final_ext in (".gif", ".webp"):
-            self.app.busy_note("Converting to " + self.final_ext[1:].upper() + "…")
-            try:
+        try:
+            path = join_parts(self.parts, self.path)
+        except (RuntimeError, OSError) as e:
+            names = ", ".join(os.path.basename(p) for p in self.parts)
+            log("error: joining the recording failed:", e)
+            return self._end(self.parts[0], f"Couldn't join the parts of the recording ({e}). "
+                                            f"They are kept as {names}")
+        try:
+            if self.final_ext in (".gif", ".webp"):
+                self.app.busy_note("Converting to " + self.final_ext[1:].upper() + "…")
                 out = convert.run(path, self.final_path, convert.Options.defaults(self.final_ext[1:]))
                 os.unlink(path)
                 path = out
-            except RuntimeError as e:
-                failed = failed or str(e)
-        elif self.final_ext in (".mp4", ".webm"):
-            path = remux(path, self.codec, self.final_ext[1:])
-        else:
-            os.replace(path, self.final_path)
-            path = self.final_path
+            elif self.final_ext in (".mp4", ".webm"):
+                path = remux(path, self.codec, self.final_ext[1:], self.final_path)
+            else:
+                os.replace(path, self.final_path)
+                path = self.final_path
+        except (RuntimeError, OSError) as e:  # the MKV is still there
+            failed = failed or str(e)
         self._end(path, failed)
 
     def _fail(self, msg, salvage=True):
@@ -597,6 +609,9 @@ class Recording:
         if self._ended:
             return
         self._ended = True
+        if self.stream:  # stopped before its first segment
+            self.stream.close()
+            self.stream = None
         self._close_chooser()
         self._hide_border()
         if self.app_audio:

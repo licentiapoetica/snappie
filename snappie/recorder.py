@@ -331,34 +331,50 @@ class Recorder:
             self.on_done(self.path)
 
 
+def free_path(path):
+    """`path`, with -2, -3, … before the extension if it exists."""
+    base, ext = os.path.splitext(path)
+    n = 2
+    while os.path.exists(path):
+        path, n = f"{base}-{n}{ext}", n + 1
+    return path
+
+
 def join_parts(parts, path):
-    """Concatenate recording segments (same format) into `path` (MKV). Returns path."""
+    """Concatenate recording segments (same format) into `path` (MKV). Returns path.
+    Raises RuntimeError or OSError when that fails; the segments are kept then."""
     if len(parts) == 1:
         if parts[0] != path:
             os.replace(parts[0], path)
         return path
-    listing = path + ".parts.txt"
-    with open(listing, "w") as f:
-        for p in parts:
-            f.write("file '" + p.replace("'", "'\\''") + "'\n")
-    tmp = path[:-4] + ".joined.mkv"
-    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listing,
-                        "-map", "0", "-c", "copy", tmp], capture_output=True, text=True)
-    os.unlink(listing)
-    if r.returncode != 0:
-        return parts[0]  # keep the segments as they are
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("ffmpeg is not installed")
+    listing, tmp = free_path(path + ".parts.txt"), free_path(path[:-4] + ".joined.mkv")
+    try:
+        with open(listing, "w") as f:
+            for p in parts:
+                f.write("file '" + p.replace("'", "'\\''") + "'\n")
+        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listing,
+                            "-map", "0", "-c", "copy", tmp], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr.strip().splitlines() or [f"ffmpeg exited with {r.returncode}"])[-1])
+        os.replace(tmp, path)
+    finally:
+        for f in (listing, tmp):
+            if os.path.exists(f):
+                os.unlink(f)
     for p in parts:
-        os.unlink(p)
-    os.replace(tmp, path)
+        if p != path:
+            os.unlink(p)
     return path
 
 
-def remux(mkv_path, codec, container="mp4"):
+def remux(mkv_path, codec, container="mp4", out=None):
     """Fast lossless container change to MP4 (plays everywhere) or WebM (browsers).
-    Returns the final path (the MKV if that fails)."""
+    out: the file to write (default: the MKV's name). Returns the final path (the MKV if that fails)."""
     if container == "mkv" or not shutil.which("ffmpeg"):
         return mkv_path
-    out = mkv_path[:-4] + "." + container
+    out = out or mkv_path[:-4] + "." + container
     tag = ["-tag:v", "hvc1"] if codec == "hevc" else []
     # write BT.709 limited range into the bitstream itself too, not only the container
     vui = {"hevc": "hevc_metadata", "h264": "h264_metadata"}.get(codec)

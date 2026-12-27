@@ -824,7 +824,6 @@ class App(QObject):
         elif name == "convert" and path:
             self.open_convert(path)
         elif name == "pin" and path:
-            from PyQt6.QtGui import QImage
             self.pin(QImage(path))
         # open / folder / copy_path / copy_url / delete are handled by the window itself
 
