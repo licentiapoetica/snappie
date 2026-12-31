@@ -40,7 +40,12 @@ from . import Cancelled, Field, Plugin, UnknownHostKey, UploadError
 CONNECT_TIMEOUT = 15
 SSH_CONFIG = None      # an ssh_config file instead of ~/.ssh/config (tests)
 SFTP_ARGS = []         # more sftp arguments (tests: -l to slow it down)
+MISSING = re.compile(r"^(?:dest open .*: No such file or directory|Can't ls: .* not found)", re.M)
 ASKPASS = "#!/bin/sh\nprintf '%s\\n' \"$SNAPPIE_SSH_PASSWORD\"\n"
+
+
+class MissingFolder(UploadError):
+    """The folder isn't on the server yet."""
 
 
 class Sftp(Plugin):
@@ -102,17 +107,27 @@ class Sftp(Plugin):
             base = remote_folder(folder)
             filename = re.sub(r"[\x00-\x1f/]", "_", os.path.basename(path))
             naming = config.get("naming") or "keep"
-            mkdirs = mkdir_commands(base) if folder else []
-            if naming == "random":          # 62^8 names: no need to look first
-                name = pick_name(lambda n: False, filename, naming)
-            else:
-                out = s.run(mkdirs + [f"ls -1 {q(base)}"], cancel)
-                taken = {posixpath.basename(line) for line in out if line}
-                name = pick_name(taken.__contains__, filename, naming)
-                mkdirs = []
-            remote = posixpath.join(base, name)
-            s.run(mkdirs + [f"put {q(s.local(path))} {q(remote)}"], cancel, watch=(path, size, progress),
-                  remote=remote)
+
+            def send():
+                if naming == "random":      # 62^8 names: no need to look first
+                    name = pick_name(lambda n: False, filename, naming)
+                else:
+                    out = s.run([f"ls -1 {q(base)}"], cancel)
+                    taken = {posixpath.basename(line) for line in out if line}
+                    name = pick_name(taken.__contains__, filename, naming)
+                remote = posixpath.join(base, name)
+                s.run([f"put {q(s.local(path))} {q(remote)}"], cancel, watch=(path, size, progress),
+                      remote=remote)
+                return name
+
+            try:
+                name = send()
+            except MissingFolder:
+                if not folder:
+                    raise
+                # only now: servers log an error for every mkdir of a folder that exists
+                s.run(mkdir_commands(base), cancel)
+                name = send()
             progress(size, size)
             return link(config["url"], name)
 
@@ -258,7 +273,8 @@ class Session:
         m = re.search(r"connect to host \S+ port \d+: (.+)", err)
         if m:
             return UploadError(f"Can't connect to {where}: {m.group(1).strip()}")
-        return UploadError(f"SFTP to {where} failed: {_last(err) or 'no reason given'}")
+        kind = MissingFolder if MISSING.search(err) else UploadError
+        return kind(f"SFTP to {where} failed: {_last(err) or 'no reason given'}")
 
     def _unknown_host(self, err):
         """Get the key the server offers (the same way the real connection would) -> UnknownHostKey."""
