@@ -397,6 +397,22 @@ def test_sftp_relative_folder_and_progress(sshd, tmp_path, blob, monkeypatch):
     assert len(seen) >= 3 and seen == sorted(seen) and seen[-1] == blob.stat().st_size
 
 
+@pytest.mark.parametrize("naming", ["keep", "random"])
+def test_sftp_makes_the_folder_only_when_missing(sshd, tmp_path, blob, monkeypatch, naming):
+    upload.trust_host_key(f"[127.0.0.1]:{sshd['port']}", *sshd["host_pub"][:2])
+    sent, run = [], sftp.Session.run
+    monkeypatch.setattr(sftp.Session, "run", lambda self, commands, *a, **k: (
+        sent.extend(commands), run(self, commands, *a, **k))[1])
+    folder = tmp_path / "a" / "b"
+    cfg = {"Plugin": "sftp", "Config": {"host": "127.0.0.1", "port": sshd["port"], "key_file": sshd["key"],
+                                        "folder": str(folder), "url": "https://h.test/", "naming": naming}}
+    uploaders.upload(str(blob), cfg)
+    assert len(os.listdir(folder)) == 1 and any("mkdir" in c for c in sent)
+    sent.clear()
+    uploaders.upload(str(blob), cfg)
+    assert len(os.listdir(folder)) == 2 and not any("mkdir" in c for c in sent)
+
+
 def test_sftp_cancel_removes_the_partial_file(sshd, tmp_path, blob, monkeypatch):
     upload.trust_host_key(f"[127.0.0.1]:{sshd['port']}", *sshd["host_pub"][:2])
     ev = threading.Event()
